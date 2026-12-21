@@ -1,6 +1,9 @@
 name: Build Playnite Web Plugin Custom
 
 on:
+  push:
+    branches:
+      - '1'
   workflow_dispatch:
 
 permissions:
