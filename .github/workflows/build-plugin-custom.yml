@@ -3,7 +3,7 @@ name: Build Playnite Web Plugin Custom
 on:
   push:
     branches:
-      - '1'
+      - 'Deihzer-patch-1'
   workflow_dispatch:
 
 permissions:
