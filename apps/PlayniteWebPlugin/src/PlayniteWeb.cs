@@ -505,6 +505,10 @@ namespace PlayniteWeb
 
 
         gql = new GraphQLHttpClient($"{(settings.UseSecureConnection ? "https" : "http")}://{settings.ServerAddress}:{settings.Port}/api", new GraphSerializer());
+        
+        // Increase HTTP timeout from 100 seconds to 10 minutes
+        gql.HttpClient.Timeout = TimeSpan.FromMinutes(10);
+
         gql.HttpClient.DefaultRequestHeaders.Add("User-Agent", $"PlayniteWeb/{_version} ({RuntimeInformation.OSDescription})");
         gql.HttpClient.DefaultRequestHeaders.Add("Playnite-DeviceId", settings.DeviceId.ToString());
 
