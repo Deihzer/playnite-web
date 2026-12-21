@@ -61,10 +61,30 @@ jobs:
             Select-Object FullName, Length |
             Format-Table -AutoSize
 
-      - name: Upload compiled plugin
+      - name: Package Playnite extension
+        shell: pwsh
+        run: |
+          $source = "apps/PlayniteWebPlugin/.dist/bin/Release"
+          $output = "PlayniteWeb-Custom.pext"
+
+          if (!(Test-Path "$source/PlayniteWeb.dll")) {
+            throw "PlayniteWeb.dll not found!"
+          }
+
+          if (!(Test-Path "$source/extension.yaml")) {
+            throw "extension.yaml not found!"
+          }
+
+          Compress-Archive -Path "$source/*" -DestinationPath "PlayniteWeb-Custom.zip" -Force
+
+          Rename-Item "PlayniteWeb-Custom.zip" $output
+
+          Write-Host "Package created successfully!"
+          Get-Item $output
+
+      - name: Upload Playnite extension
         uses: actions/upload-artifact@v4
         with:
-          name: PlayniteWebPlugin-Custom
-          path: apps/PlayniteWebPlugin/.dist/bin/Release/
-          include-hidden-files: true
+          name: PlayniteWeb-Custom-PEXT
+          path: PlayniteWeb-Custom.pext
           if-no-files-found: error
