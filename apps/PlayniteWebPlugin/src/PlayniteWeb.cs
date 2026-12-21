@@ -16,6 +16,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Net.Http;
 using System.Reactive;
 using System.Reactive.Concurrency;
 using System.Reactive.Linq;
@@ -70,6 +71,9 @@ namespace PlayniteWeb
     private OnlyPublishCollectionAfterSync tagCollectionPublisher;
     private IObservable<GraphQLResponse<dynamic>> entityUpdates;
     private GraphQLHttpClient gql;
+    private readonly SemaphoreSlim connectionSemaphore = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim syncSemaphore = new SemaphoreSlim(1, 1);
+    private IDisposable entitySubscription;
     private OnlyPublishCollectionAfterSync completionStatusCollectionPublisher;
     private OnlyPublishCollectionAfterSync featureStatusCollectionPublisher;
 
@@ -277,23 +281,30 @@ namespace PlayniteWeb
     {
       Task.Run(async () =>
       {
+        if (!await syncSemaphore.WaitAsync(0))
+        {
+          logger.Warn("A full library synchronization is already running.");
+          return;
+        }
+
+        var started = DateTime.UtcNow;
         try
         {
-          logger.Info("Syncing library with Playnite Web.");
-          var tasks = SyncLibrary().ToArray();
-          await Task.WhenAll(tasks);
-          logger.Debug($"Total published update messages: {tasks.Length}");
-          logger.Info("Finished syncing library with Playnite Web.");
+          logger.Info("Starting full Playnite Web library synchronization.");
+          await Task.WhenAll(SyncLibrary());
+          logger.Info($"Full library synchronization completed in {(DateTime.UtcNow - started).TotalSeconds:F1} seconds.");
         }
-        catch (Exception e)
+        catch (Exception ex)
         {
-          var errorMessage = e.InnerException?.Message ?? e.Message;
-          logger.Error($"Error occurred while syncing library: {errorMessage}");
+          logger.Error(ex, $"Full library synchronization failed after {(DateTime.UtcNow - started).TotalSeconds:F1} seconds.");
           PlayniteApi.Notifications.Add(new NotificationMessage(
             "PlayniteWebSyncError",
-            $"Playnite Web: Library sync failed. {errorMessage}",
-            NotificationType.Error
-          ));
+            $"Playnite Web: Library sync failed. {ex.InnerException?.Message ?? ex.Message}",
+            NotificationType.Error));
+        }
+        finally
+        {
+          syncSemaphore.Release();
         }
       });
     }
@@ -470,6 +481,7 @@ namespace PlayniteWeb
     public override void OnApplicationStopped(OnApplicationStoppedEventArgs args)
     {
       settings.OnVerifySettings -= HandleVerifySettings;
+      entitySubscription?.Dispose();
 
       gameUpdates.Dispose();
       platformUpdates.Dispose();
@@ -491,69 +503,92 @@ namespace PlayniteWeb
       StartConnection(e);
     }
 
-    private async Task StartConnection(PlayniteWebSettings settings)
+    // Configure every HttpClient before GraphQL can send its first request.
+    private GraphQLHttpClient CreateClient(string url, PlayniteWebSettings connectionSettings, string bearerToken = null)
     {
+      var httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+      httpClient.DefaultRequestHeaders.Add("User-Agent", $"PlayniteWeb/{_version} ({RuntimeInformation.OSDescription})");
+      httpClient.DefaultRequestHeaders.Add("Playnite-DeviceId", connectionSettings.DeviceId.ToString());
+      if (!string.IsNullOrEmpty(bearerToken))
+      {
+        httpClient.DefaultRequestHeaders.Authorization =
+          new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearerToken);
+      }
+      return new GraphQLHttpClient(url, new GraphSerializer(), httpClient);
+    }
+
+    private async Task StartConnection(PlayniteWebSettings connectionSettings)
+    {
+      await connectionSemaphore.WaitAsync();
       try
       {
-        if (string.IsNullOrEmpty(settings.ServerAddress) || string.IsNullOrEmpty(settings.Username) || !settings.Password.Any())
+        if (string.IsNullOrEmpty(connectionSettings.ServerAddress) ||
+            string.IsNullOrEmpty(connectionSettings.Username) ||
+            connectionSettings.Password == null || !connectionSettings.Password.Any())
         {
           logger.Error("Connection information is not properly configured. Please check your plugin settings.");
           return;
         }
 
-        var password = Encoding.UTF8.GetString(ProtectedData.Unprotect(settings.Password, Id.ToByteArray(), DataProtectionScope.CurrentUser));
+        var graphqlUrl = $"{(connectionSettings.UseSecureConnection ? "https" : "http")}://{connectionSettings.ServerAddress}:{connectionSettings.Port}/api";
+        var password = Encoding.UTF8.GetString(ProtectedData.Unprotect(
+          connectionSettings.Password, Id.ToByteArray(), DataProtectionScope.CurrentUser));
 
-
-        gql = new GraphQLHttpClient($"{(settings.UseSecureConnection ? "https" : "http")}://{settings.ServerAddress}:{settings.Port}/api", new GraphSerializer());
-        gql.HttpClient.DefaultRequestHeaders.Add("User-Agent", $"PlayniteWeb/{_version} ({RuntimeInformation.OSDescription})");
-        gql.HttpClient.DefaultRequestHeaders.Add("Playnite-DeviceId", settings.DeviceId.ToString());
-
-        if (settings.Token == null || settings.Token.Length == 0)
+        if (connectionSettings.Token == null || connectionSettings.Token.Length == 0)
         {
           logger.Debug("No existing auth token found. Signing in to obtain new token.");
-          var response = await gql.SendMutationAsync<SignInMutation>(new GraphQLRequest(query: @"
-            mutation MyMutation($input: SignInInput) {
-              signIn(input: $input) {
-                credential
-              }
-            }
-", variables: new { input = new { username = settings.Username, password = password } }), CancellationToken.None);
-
-          if (response.Errors != null && response.Errors.Any())
+          // This temporary client is only used for authentication.
+          using (var signInClient = CreateClient(graphqlUrl, connectionSettings))
           {
-            var errorMessage = string.Join(", ", response.Errors.Select(e => e.Message));
-            logger.Error($"Error occurred while signing in: {errorMessage}");
-            PlayniteApi.Notifications.Add(new NotificationMessage(
-              "PlayniteWebAuthError",
-              $"Playnite Web: Authentication failed. {errorMessage}",
-              NotificationType.Error
-            ));
-            return;
-          }
+            var response = await signInClient.SendMutationAsync<SignInMutation>(new GraphQLRequest(query: @"
+              mutation MyMutation($input: SignInInput) {
+                signIn(input: $input) {
+                  credential
+                }
+              }
+            ", variables: new { input = new { username = connectionSettings.Username, password = password } }), CancellationToken.None);
 
-          var protectedToken = ProtectedData.Protect(Encoding.UTF8.GetBytes(response.Data.SignIn.Credential.ToString()), Id.ToByteArray(), DataProtectionScope.CurrentUser);
-          settings.Token = protectedToken;
+            if (response.Errors != null && response.Errors.Any())
+            {
+              var errorMessage = string.Join(", ", response.Errors.Select(error => error.Message));
+              logger.Error($"Error occurred while signing in: {errorMessage}");
+              PlayniteApi.Notifications.Add(new NotificationMessage(
+                "PlayniteWebAuthError", $"Playnite Web: Authentication failed. {errorMessage}", NotificationType.Error));
+              return;
+            }
+            if (response.Data?.SignIn?.Credential == null)
+            {
+              throw new InvalidOperationException("Sign-in response did not contain a credential.");
+            }
+            connectionSettings.Token = ProtectedData.Protect(
+              Encoding.UTF8.GetBytes(response.Data.SignIn.Credential.ToString()),
+              Id.ToByteArray(), DataProtectionScope.CurrentUser);
+          }
         }
 
-        var token = ProtectedData.Unprotect(settings.Token, Id.ToByteArray(), DataProtectionScope.CurrentUser);
-        gql.HttpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {Encoding.UTF8.GetString(token)}");
+        var token = Encoding.UTF8.GetString(ProtectedData.Unprotect(
+          connectionSettings.Token, Id.ToByteArray(), DataProtectionScope.CurrentUser));
 
-        libraryPublisher = new PublishLibraryGraphQL(gql, PlayniteApi.Database, settings.DeviceId.ToString(), settings, this, PlayniteApi);
-        releasePublisher = new OnlyPublishAfterSync(settings, new PublishReleaseGraphQL(gql, settings.DeviceId.ToString(), settings));
-        platformPublisher = new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.platforms));
-        sourcePublisher =  new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.sources));
-        tagPublisher =  new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.tags));
-        completionStatusPublisher =  new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.completionStates));
-        featurePublisher =  new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.features));
+        // Build the authenticated client fully before creating publishers or subscriptions.
+        // Do not dispose the previous client here: an existing sync may still be using it.
+        gql = CreateClient(graphqlUrl, connectionSettings, token);
+        logger.Info("GraphQL HTTP client initialized with a 600-second timeout.");
+        libraryPublisher = new PublishLibraryGraphQL(gql, PlayniteApi.Database, connectionSettings.DeviceId.ToString(), connectionSettings, this, PlayniteApi);
+        releasePublisher = new OnlyPublishAfterSync(connectionSettings, new PublishReleaseGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings));
+        platformPublisher = new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.platforms));
+        sourcePublisher =  new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.sources));
+        tagPublisher =  new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.tags));
+        completionStatusPublisher =  new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.completionStates));
+        featurePublisher =  new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.features));
 
-        releaseRunStatePublisher = new PublishReleaseRunState(gql, settings.DeviceId.ToString(), settings);
+        releaseRunStatePublisher = new PublishReleaseRunState(gql, connectionSettings.DeviceId.ToString(), connectionSettings);
 
-        releaseCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishReleaseCollectionGraphQL(gql, settings.DeviceId.ToString(), settings));
-        platformCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.platforms));
-        sourceCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.sources));
-        tagCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.tags));
-        completionStatusCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.completionStates));
-        featureStatusCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.features));
+        releaseCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishReleaseCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings));
+        platformCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.platforms));
+        sourceCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.sources));
+        tagCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.tags));
+        completionStatusCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.completionStates));
+        featureStatusCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.features));
 
       entityUpdates = gql.CreateSubscriptionStream<dynamic>(new GraphQLHttpRequest
         {
@@ -572,17 +607,21 @@ namespace PlayniteWeb
               }
             }"
         });
-        entityUpdates.SubscribeOn(Scheduler.Default)
+        entitySubscription?.Dispose();
+        entitySubscription = entityUpdates.SubscribeOn(Scheduler.Default)
           .Subscribe(HandleEntityUpdates);
       }
-      catch (Exception e)
+      catch (Exception ex)
       {
-        logger.Error($"{e.GetType().Name}: {e.Message}{(e.InnerException != null ? $" --> {e.InnerException.GetType().Name}: {e.InnerException.Message}" : string.Empty)}");
+        logger.Error(ex, "Failed to establish Playnite Web connection.");
         PlayniteApi.Notifications.Add(new NotificationMessage(
           "PlayniteWebConnectionError",
-          $"Playnite Web: Failed to establish connection. {e.Message}",
-          NotificationType.Error
-        ));
+          $"Playnite Web: Failed to establish connection. {ex.Message}",
+          NotificationType.Error));
+      }
+      finally
+      {
+        connectionSemaphore.Release();
       }
     }
 
