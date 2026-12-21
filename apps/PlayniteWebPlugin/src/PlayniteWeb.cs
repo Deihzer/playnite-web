@@ -573,22 +573,22 @@ namespace PlayniteWeb
         // Do not dispose the previous client here: an existing sync may still be using it.
         gql = CreateClient(graphqlUrl, connectionSettings, token);
         logger.Info("GraphQL HTTP client initialized with a 600-second timeout.");
-        libraryPublisher = new PublishLibraryGraphQL(gql, PlayniteApi.Database, settings.DeviceId.ToString(), settings, this, PlayniteApi);
-        releasePublisher = new OnlyPublishAfterSync(settings, new PublishReleaseGraphQL(gql, settings.DeviceId.ToString(), settings));
-        platformPublisher = new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.platforms));
-        sourcePublisher =  new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.sources));
-        tagPublisher =  new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.tags));
-        completionStatusPublisher =  new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.completionStates));
-        featurePublisher =  new OnlyPublishAfterSync(settings, new PublishEntityGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.features));
+        libraryPublisher = new PublishLibraryGraphQL(gql, PlayniteApi.Database, connectionSettings.DeviceId.ToString(), connectionSettings, this, PlayniteApi);
+        releasePublisher = new OnlyPublishAfterSync(connectionSettings, new PublishReleaseGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings));
+        platformPublisher = new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.platforms));
+        sourcePublisher =  new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.sources));
+        tagPublisher =  new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.tags));
+        completionStatusPublisher =  new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.completionStates));
+        featurePublisher =  new OnlyPublishAfterSync(connectionSettings, new PublishEntityGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.features));
 
-        releaseRunStatePublisher = new PublishReleaseRunState(gql, settings.DeviceId.ToString(), settings);
+        releaseRunStatePublisher = new PublishReleaseRunState(gql, connectionSettings.DeviceId.ToString(), connectionSettings);
 
-        releaseCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishReleaseCollectionGraphQL(gql, settings.DeviceId.ToString(), settings));
-        platformCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.platforms));
-        sourceCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.sources));
-        tagCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.tags));
-        completionStatusCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.completionStates));
-        featureStatusCollectionPublisher = new OnlyPublishCollectionAfterSync(settings, new PublishEntiyCollectionGraphQL(gql, settings.DeviceId.ToString(), settings, EntityType.features));
+        releaseCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishReleaseCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings));
+        platformCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.platforms));
+        sourceCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.sources));
+        tagCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.tags));
+        completionStatusCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.completionStates));
+        featureStatusCollectionPublisher = new OnlyPublishCollectionAfterSync(connectionSettings, new PublishEntiyCollectionGraphQL(gql, connectionSettings.DeviceId.ToString(), connectionSettings, EntityType.features));
 
       entityUpdates = gql.CreateSubscriptionStream<dynamic>(new GraphQLHttpRequest
         {
