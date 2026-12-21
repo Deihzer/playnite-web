@@ -22,6 +22,10 @@ namespace PlayniteWeb.Services.Publishers.WebSocket
     public PublishLibraryGraphQL(GraphQLHttpClient gql, IGameDatabaseAPI db, string deviceId, PlayniteWebSettings settings, Plugin plugin, IPlayniteAPI playniteApi)
     {
       this.gql = gql;
+      
+      // Increase GraphQL HTTP timeout to 10 minutes
+      this.gql.HttpClient.Timeout = TimeSpan.FromMinutes(10);
+      
       this.db = db;
       this.deviceId = deviceId;
       this.settings = settings;
