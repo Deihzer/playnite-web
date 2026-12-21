@@ -1,0 +1,57 @@
+name: Build Playnite Web Plugin Custom
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Find project files
+        shell: pwsh
+        run: |
+          Get-ChildItem apps/PlayniteWebPlugin -Recurse -Filter *.csproj |
+            Select-Object -ExpandProperty FullName
+
+      - name: Restore NuGet packages
+        shell: pwsh
+        run: |
+          $project = Get-ChildItem apps/PlayniteWebPlugin -Recurse -Filter *.csproj |
+            Select-Object -First 1
+
+          if (-not $project) {
+            throw "No C# project found"
+          }
+
+          nuget restore $project.FullName
+
+      - name: Build plugin
+        shell: pwsh
+        run: |
+          $project = Get-ChildItem apps/PlayniteWebPlugin -Recurse -Filter *.csproj |
+            Select-Object -First 1
+
+          msbuild $project.FullName /p:Configuration=Release
+
+      - name: Upload compiled plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlayniteWebPlugin-Custom
+          path: |
+            apps/PlayniteWebPlugin/**/bin/Release/**/*.dll
+            apps/PlayniteWebPlugin/**/bin/Release/**/*.pdb
+            apps/PlayniteWebPlugin/**/bin/Release/**/*.yaml
+          if-no-files-found: error
