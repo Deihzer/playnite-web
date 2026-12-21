@@ -65,9 +65,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PlayniteWebPlugin-Custom
-          path: |
-            apps/PlayniteWebPlugin/**/bin/**/*.dll
-            apps/PlayniteWebPlugin/**/bin/**/*.pdb
-            apps/PlayniteWebPlugin/**/bin/**/*.yaml
-            apps/PlayniteWebPlugin/**/*.pext
+          path: apps/PlayniteWebPlugin/.dist/bin/Release/
+          include-hidden-files: true
           if-no-files-found: error
