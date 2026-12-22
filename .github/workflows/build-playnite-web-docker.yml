@@ -67,7 +67,7 @@ jobs:
         env:
           NX_DAEMON: 'false'
           NX_SKIP_NX_CACHE: 'true'
-        run: yarn nx run playnite-web-app:package:production
+        run: yarn nx run playnite-web-app:package:files
 
       - name: Check Docker build inputs
         run: |
