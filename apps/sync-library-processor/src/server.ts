@@ -95,7 +95,24 @@ if (isE2E) {
 
   console.log('[E2E] Coverage collection enabled with periodic saves every 5s')
 }
+function normalizePlayniteCover(
+  coverImage: string | null | undefined,
+): string | null {
+  if (!coverImage || typeof coverImage !== 'string') {
+    return null
+  }
 
+  const normalized = coverImage.replace(/\\/g, '/')
+
+  const validPath =
+    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\/[0-9a-fA-F-]+\.(jpg|jpeg|png|webp)$/i
+
+  if (!validPath.test(normalized)) {
+    return null
+  }
+
+  return `playnite:${normalized}`
+}
 async function run() {
   logger.info(
     `Starting Playnite Web Sync Library Processor...${process.env.PORT ?? 3001}`,
@@ -700,6 +717,39 @@ async function run() {
           const gameIdMap = new Map(
             insertedGames.map((g) => [g.title.toLowerCase(), g.id]),
           )
+          // Associate Playnite cover art with games
+          let updatedCoverCount = 0
+          
+          for (const game of insertedGames) {
+            const gameReleases = games[game.title.toLowerCase()] ?? []
+          
+            const playniteCover = gameReleases
+              .map((release) => normalizePlayniteCover(release.coverImage))
+              .find((cover): cover is string => cover !== null)
+          
+            if (!playniteCover) {
+              continue
+            }
+          
+            if (game.coverArt === playniteCover) {
+              continue
+            }
+          
+            await prisma.game.update({
+              where: {
+                id: game.id,
+              },
+              data: {
+                coverArt: playniteCover,
+              },
+            })
+          
+            updatedCoverCount++
+          }
+          
+          logger.info(
+            `Updated ${updatedCoverCount} Playnite cover art references`,
+          )
 
           // Batch upsert releases using raw SQL
           if (releaseData.length > 0) {
@@ -973,11 +1023,21 @@ async function run() {
 
           for (const game of insertedGames) {
             try {
+              const gameReleases = games[game.title.toLowerCase()] ?? []
+          
+              const hasPlayniteCover = gameReleases.some(
+                (release) => normalizePlayniteCover(release.coverImage) !== null,
+              )
+          
+              // Skip IGN when a Playnite cover is available
+              if (hasPlayniteCover || game.coverArt) {
+                continue
+              }
+          
               // Get the IGN cover art URL
               const ignCoverArtUrl = await ignSourcedAssets.getImageUrl({
                 title: game.title,
               })
-
               if (ignCoverArtUrl) {
                 logger.debug(`Found IGN cover art URL for game: ${game.title}`)
 
