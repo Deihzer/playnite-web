@@ -1,7 +1,6 @@
 import { Box, Button, Stack, styled, useTheme } from '@mui/material'
-import { createContext, FC, PropsWithChildren, useMemo } from 'react'
+import { createContext, FC, PropsWithChildren } from 'react'
 import { Game } from '../../../../.generated/types.generated'
-import GameFigureChipList from './GameFigureChipList'
 
 const Context = createContext<Game | null>(null)
 
@@ -65,23 +64,8 @@ const GameFigure: FC<
               />
             )}
           </Button>
-          <Box
-            sx={(theme) => ({
-              position: 'absolute',
-              bottom: '12px',
-              right: theme.spacing(),
-              display: 'flex',
-              flexDirection: 'row',
-            })}
-          >
-            <GameFigureChipList
-              completionStatus={
-                game.primaryRelease?.completionStatus?.name ?? 'Unknown'
-              }
-              platforms={game.releases.map((release) => release.platform)}
-            />
-          </Box>
         </Box>
+
         <Stack
           sx={(theme) => ({
             padding: theme.spacing(1),
