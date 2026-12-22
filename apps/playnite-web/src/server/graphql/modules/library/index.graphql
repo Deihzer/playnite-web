@@ -24,6 +24,7 @@ extend type Query {
 input LibraryReleaseInput {
   id: String!
   title: String!
+  coverImage: String
   releaseDate: DateTime
   communityScore: Int
   completionStatus: String
