@@ -45,6 +45,7 @@ export const syncLibrary: NonNullable<
 
   logger.silly(`Creating library settings for library ${libraryId}`)
   const settings = Object.values(defaultSettings)
+  logger.info('[SYNC DEBUG] Starting library settings creation')
   await _ctx.db.librarySetting.createMany({
     data: settings.map((setting) => ({
       libraryId: libraryId,
@@ -55,11 +56,17 @@ export const syncLibrary: NonNullable<
     })),
     skipDuplicates: true,
   })
+  logger.info('[SYNC DEBUG] Library settings created')
 
   // Publish complete library data to MQTT for processing
+  logger.info('[SYNC DEBUG] Connecting to MQTT')
+
   const mqtt = await getClient()
 
+  logger.info('[SYNC DEBUG] MQTT client obtained')
+
   try {
+    logger.info('[SYNC DEBUG] Starting MQTT publication')
     await mqtt.publish(
       `playnite-web/library/sync`,
       JSON.stringify({
@@ -69,6 +76,7 @@ export const syncLibrary: NonNullable<
       }),
       { qos: 2 },
     )
+    logger.info('[SYNC DEBUG] MQTT publication completed')
     logger.info(`Published library sync message for library ${libraryId}`)
   } catch (error) {
     logger.error(
