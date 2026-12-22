@@ -10,23 +10,44 @@ export const Game: GameResolvers = {
     return create('Game', _parent.id).toString()
   },
   coverArt: async (_parent, _arg, _ctx) => {
-    if (!_parent.coverArt) return null
-    
-    // Add file modification timestamp to bust Next.js image optimization cache
-    // This ensures updated cover art is displayed without app restart
-    try {
-      const coverArtPath = path.resolve(
-        process.env.COVER_ART_PATH || './game-assets/cover-art',
-        _parent.coverArt,
-      )
-      const stats = await fs.stat(coverArtPath)
-      const timestamp = stats.mtimeMs
-      return `/cover-art/${_parent.coverArt}?t=${timestamp}`
-    } catch (error) {
-      // If file doesn't exist or stat fails, return URL without timestamp
-      return `/cover-art/${_parent.coverArt}`
+  if (!_parent.coverArt) return null
+
+  // Playnite local cover art
+  if (_parent.coverArt.startsWith('playnite:')) {
+    const reference = _parent.coverArt.substring('playnite:'.length)
+    const normalized = reference.replace(/\\/g, '/')
+
+    // Accept only GUID/GUID.jpg-style paths
+    if (
+      !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i.test(normalized)
+    ) {
+      return null
     }
-  },
+
+    const coverArtPath = path.join('/opt/playnite-covers', normalized)
+
+    try {
+      const stats = await fs.stat(coverArtPath)
+      return `/playnite-covers/${normalized}?t=${stats.mtimeMs}`
+    } catch {
+      return null
+    }
+  }
+
+  // Existing IGN cover art
+  try {
+    const coverArtPath = path.resolve(
+      process.env.COVER_ART_PATH || './game-assets/cover-art',
+      _parent.coverArt,
+    )
+
+    const stats = await fs.stat(coverArtPath)
+
+    return `/cover-art/${_parent.coverArt}?t=${stats.mtimeMs}`
+  } catch {
+    return `/cover-art/${_parent.coverArt}`
+  }
+},
   releases: async (_parent, _arg, _ctx) => {
     const releases = await _ctx.loaders.releasesByGameLoader.load(
       Number(_parent.id),
