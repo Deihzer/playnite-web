@@ -88,6 +88,7 @@ namespace PlayniteWeb.Services.Publishers.WebSocket
                  {
                    id = g.Id,
                    title = g.Name,
+                   coverImage = g.CoverImage,
                    description = g.Description,
                    source = g.SourceId,
                    completionStatus = g.CompletionStatusId,
