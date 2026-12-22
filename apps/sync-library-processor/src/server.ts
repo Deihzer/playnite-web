@@ -662,7 +662,7 @@ async function run() {
           })
 
           // First upsert games before releases (group by lowercase title for case-insensitive matching)
-          const games = groupBy(libraryData.update.releases, (release) =>
+          const games = groupBy(releasesToUpdate, (release) =>
             release.title.toLowerCase(),
           )
           logger.debug(
