@@ -32,7 +32,6 @@ class IgnCoverArtService implements IPersistCoverArt {
    * Generates a filename from the game title
    */
   private generateFilename(gameTitle: string): string {
-    // Create a hash from the title to ensure uniqueness and avoid filesystem issues
     const hash = crypto.createHash('md5').update(gameTitle).digest('hex')
     return `${hash}.webp`
   }
@@ -65,8 +64,8 @@ class IgnCoverArtService implements IPersistCoverArt {
         `Downloading cover art for game: ${gameTitle} from ${ignUrl}`,
       )
 
-      // Fetch the image from IGN
       const response = await fetch(ignUrl)
+
       if (!response.ok) {
         logger.warn(
           `Failed to download cover art for ${gameTitle}: ${response.status} ${response.statusText}`,
@@ -76,7 +75,6 @@ class IgnCoverArtService implements IPersistCoverArt {
 
       const imageBuffer = Buffer.from(await response.arrayBuffer())
 
-      // Process the image with sharp: resize to 320x320 and convert to webp
       const processedImage = await sharp(imageBuffer)
         .resize(320, 320, {
           fit: 'cover',
@@ -85,69 +83,144 @@ class IgnCoverArtService implements IPersistCoverArt {
         .webp({ quality: 80 })
         .toBuffer()
 
-      // Save the processed image
       const filename = this.generateFilename(gameTitle)
       const filePath = path.join(this.coverArtDir, filename)
+
       await fs.writeFile(filePath, processedImage)
 
-      logger.debug(`Cover art saved for game: ${gameTitle} as ${filename}`)
+      logger.debug(
+        `Cover art saved for game: ${gameTitle} as ${filename}`,
+      )
+
       return filename
     } catch (error) {
-      logger.error(`Failed to process cover art for game: ${gameTitle}`, error)
+      logger.error(
+        `Failed to process cover art for game: ${gameTitle}`,
+        error,
+      )
       return null
     }
   }
 
   /**
-   * Processes cover art for a game: checks if exists, downloads if needed, and updates database
-   * Returns true if cover art was processed (either already exists or newly downloaded)
-   * @param forceUpdate - If true, re-downloads cover art even if file already exists
+   * Atomically updates IGN cover art in PostgreSQL.
+   *
+   * Playnite cover art always takes priority.
+   *
+   * Normal updates:
+   *   Only fill an empty coverArt field.
+   *
+   * Forced updates:
+   *   May replace IGN cover art, but never Playnite cover art.
+   *
+   * Returns true if the database row was updated.
+   */
+  private async updateIgnCoverArt(
+    gameId: number,
+    filename: string,
+    forceUpdate: boolean,
+  ): Promise<boolean> {
+    const result = await this.prisma.game.updateMany({
+      where: {
+        id: gameId,
+        OR: forceUpdate
+          ? [
+              { coverArt: null },
+              {
+                coverArt: {
+                  not: {
+                    startsWith: 'playnite:',
+                  },
+                },
+              },
+            ]
+          : [{ coverArt: null }],
+      },
+      data: {
+        coverArt: filename,
+      },
+    })
+
+    return result.count > 0
+  }
+
+  /**
+   * Processes IGN cover art for a game.
+   *
+   * Playnite cover art is always protected.
+   *
+   * @param forceUpdate
+   * If true, re-downloads IGN cover art even if a local file exists.
+   * Forced updates cannot overwrite Playnite cover art.
    */
   async persistGameCoverArt(
     game: { id: number; title: string; coverArt: string | null },
     ignUrl: string,
     forceUpdate: boolean = false,
   ): Promise<boolean> {
-    // Check if cover art already exists on disk (skip if forceUpdate is true)
+
+    // Fast check: skip known Playnite cover art
+    if (game.coverArt?.startsWith('playnite:')) {
+      logger.debug(
+        `Skipping IGN cover art for ${game.title}: Playnite cover exists`,
+      )
+      return false
+    }
+
+    // Reuse existing IGN cover art when available
     if (!forceUpdate && (await this.coverArtExists(game.title))) {
       const filename = this.generateFilename(game.title)
 
-      // Update database only if it's not already set
-      if (game.coverArt !== filename) {
-        await this.prisma.game.update({
-          where: { id: game.id },
-          data: { coverArt: filename },
-        })
+      const updated = await this.updateIgnCoverArt(
+        game.id,
+        filename,
+        false,
+      )
+
+      if (updated) {
         logger.debug(
-          `Updated database with existing cover art for game: ${game.title}`,
+          `Reused existing IGN cover art for ${game.title}`,
         )
       } else {
         logger.debug(
-          `Cover art already exists and database is up to date for game: ${game.title}`,
+          `Existing cover art preserved for ${game.title}`,
         )
       }
 
       return true
     }
 
-    // Download and process the cover art
+    // Download and process IGN cover art
     const coverArtFilename = await this.downloadAndProcessCoverArt(
       game.title,
       ignUrl,
     )
 
-    if (coverArtFilename) {
-      // Update the game with the cover art filename
-      await this.prisma.game.update({
-        where: { id: game.id },
-        data: { coverArt: coverArtFilename },
-      })
-      logger.debug(`Cover art processed and saved for game: ${game.title}`)
-      return true
+    if (!coverArtFilename) {
+      logger.warn(
+        `Failed to process cover art for game: ${game.title}`,
+      )
+      return false
     }
 
-    logger.warn(`Failed to process cover art for game: ${game.title}`)
-    return false
+    // Atomic database update protects Playnite references
+    const updated = await this.updateIgnCoverArt(
+      game.id,
+      coverArtFilename,
+      forceUpdate,
+    )
+
+    if (updated) {
+      logger.debug(
+        `IGN cover art updated for ${game.title}`,
+      )
+    } else {
+      logger.debug(
+        `IGN cover art not applied for ${game.title}: existing cover preserved`,
+      )
+    }
+
+    return updated
   }
 
   /**
