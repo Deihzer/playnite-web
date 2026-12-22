@@ -7,20 +7,21 @@ import type { MutationResolvers } from './../../../../../../../.generated/types.
 export const syncLibrary: NonNullable<
   MutationResolvers['syncLibrary']
 > = async (_parent, _arg, _ctx) => {
+  const totalStart = Date.now()
   const user = await _ctx.identityService.authorize(_ctx.jwt?.payload)
-
   const userId = user.id
-  logger.debug('User', user)
+
   if (!userId || !hasIdentity(userId)) {
     throw new Error('Invalid OID format.')
   }
 
-  logger.silly(`Library data`, _arg.libraryData)
+  // Avoid logging the complete library payload or user credentials.
   logger.info(
     `Syncing library ${_arg.libraryData.libraryId} for user ${userId.id}`,
   )
 
-  // Upsert library to get/create libraryId
+  const upsertStart = Date.now()
+  logger.info('[SYNC DEBUG] Starting library upsert')
   const library = await _ctx.db.library.upsert({
     where: {
       playniteId_userId: {
@@ -41,11 +42,13 @@ export const syncLibrary: NonNullable<
   })
 
   const libraryId = library.id
-  logger.info(`Library ID: ${libraryId}`)
+  logger.info(
+    `[SYNC DEBUG] Library upsert completed in ${Date.now() - upsertStart} ms (ID: ${libraryId})`,
+  )
 
-  logger.silly(`Creating library settings for library ${libraryId}`)
-  const settings = Object.values(defaultSettings)
+  const settingsStart = Date.now()
   logger.info('[SYNC DEBUG] Starting library settings creation')
+  const settings = Object.values(defaultSettings)
   await _ctx.db.librarySetting.createMany({
     data: settings.map((setting) => ({
       libraryId: libraryId,
@@ -56,37 +59,47 @@ export const syncLibrary: NonNullable<
     })),
     skipDuplicates: true,
   })
-  logger.info('[SYNC DEBUG] Library settings created')
+  logger.info(
+    `[SYNC DEBUG] Library settings created in ${Date.now() - settingsStart} ms`,
+  )
 
-  // Publish complete library data to MQTT for processing
+  const mqttStart = Date.now()
   logger.info('[SYNC DEBUG] Connecting to MQTT')
-
   const mqtt = await getClient()
+  logger.info(
+    `[SYNC DEBUG] MQTT client obtained in ${Date.now() - mqttStart} ms`,
+  )
 
-  logger.info('[SYNC DEBUG] MQTT client obtained')
+  const serializationStart = Date.now()
+  logger.info('[SYNC DEBUG] Starting JSON serialization')
+  const payload = JSON.stringify({
+    libraryId,
+    userId: userId.id,
+    libraryData: _arg.libraryData,
+  })
+  const payloadBytes = Buffer.byteLength(payload, 'utf8')
+  logger.info(
+    `[SYNC DEBUG] JSON serialized in ${Date.now() - serializationStart} ms; payload size: ${payloadBytes} bytes (${(payloadBytes / 1024 / 1024).toFixed(2)} MiB)`,
+  )
 
+  const publishStart = Date.now()
   try {
-    logger.info('[SYNC DEBUG] Starting MQTT publication')
-    await mqtt.publish(
-      `playnite-web/library/sync`,
-      JSON.stringify({
-        libraryId,
-        userId: userId.id,
-        libraryData: _arg.libraryData,
-      }),
-      { qos: 2 },
+    logger.info('[SYNC DEBUG] Starting MQTT publication (QoS 2)')
+    await mqtt.publish('playnite-web/library/sync', payload, { qos: 2 })
+    logger.info(
+      `[SYNC DEBUG] MQTT publication completed in ${Date.now() - publishStart} ms`,
     )
-    logger.info('[SYNC DEBUG] MQTT publication completed')
     logger.info(`Published library sync message for library ${libraryId}`)
   } catch (error) {
     logger.error(
-      `Error publishing library sync MQTT message for library ${libraryId}`,
+      `Error publishing library sync MQTT message for library ${libraryId} after ${Date.now() - publishStart} ms`,
       error,
     )
     throw new Error('Failed to publish library sync message')
   }
 
-  logger.info(`Library ${libraryId} sync initiated successfully`)
-
+  logger.info(
+    `Library ${libraryId} sync initiated successfully in ${Date.now() - totalStart} ms`,
+  )
   return library
 }
