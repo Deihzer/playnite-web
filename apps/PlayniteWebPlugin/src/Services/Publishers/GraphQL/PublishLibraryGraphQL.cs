@@ -36,6 +36,36 @@ namespace PlayniteWeb.Services.Publishers.WebSocket
     public Task Publish()
     {
       logger.Info("Sending syncLibrary mutation to Playnite Web.");
+      // DEBUG - Identify Playnite cover art references
+      var debugGame = db.Games.FirstOrDefault(
+          g => g.Id == Guid.Parse("00cb0fcf-1975-4c35-b60e-09daf703c76a")
+      );
+      
+      if (debugGame != null)
+      {
+          logger.Info("[COVER DEBUG] ===== ISLETS =====");
+          logger.Info($"[COVER DEBUG] Game ID: {debugGame.Id}");
+          logger.Info($"[COVER DEBUG] Cover reference: {debugGame.CoverImage}");
+          logger.Info($"[COVER DEBUG] Background reference: {debugGame.BackgroundImage}");
+          logger.Info($"[COVER DEBUG] Icon reference: {debugGame.Icon}");
+      
+          if (!string.IsNullOrWhiteSpace(debugGame.CoverImage))
+          {
+              try
+              {
+                  var coverPath = db.GetFullFilePath(debugGame.CoverImage);
+      
+                  logger.Info($"[COVER DEBUG] Cover path: {coverPath}");
+                  logger.Info($"[COVER DEBUG] Cover exists: {System.IO.File.Exists(coverPath)}");
+              }
+              catch (Exception ex)
+              {
+                  logger.Warn($"[COVER DEBUG] Cannot resolve cover path: {ex.Message}");
+              }
+          }
+      
+          logger.Info("[COVER DEBUG] ==================");
+      }
       return gql.SendMutationAsync<dynamic>(new GraphQLHttpRequest
       {
         Query = @"mutation($libraryData: LibraryInput!) {
