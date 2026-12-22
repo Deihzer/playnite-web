@@ -195,6 +195,27 @@ async function run() {
 
           for (const game of retryGames) {
             try {
+              const currentGame = await prisma.game.findUnique({
+                where: {
+                  id: game.id,
+                },
+                select: {
+                  coverArt: true,
+                },
+              })
+          
+              // Ignore deleted games and games already using Playnite covers
+              if (!currentGame) {
+                continue
+              }
+          
+              if (currentGame.coverArt?.startsWith('playnite:')) {
+                logger.debug(
+                  `Skipping IGN retry for ${game.title}: Playnite cover exists`,
+                )
+                continue
+              }
+          
               const ignCoverArtUrl = await ignSourcedAssets.getImageUrl({
                 title: game.title,
               })
