@@ -5,7 +5,7 @@ import pkg from '../package.json'
 async function run() {
   const { LOCAL, VERSION, GITHUB_REF, GITHUB_SHA, PLATFORM } = process.env
   const REGISTRY = 'ghcr.io'
-  const OWNER = 'andrew-codes'
+  const OWNER = process.env.DOCKER_OWNER ?? 'andrew-codes'
   let tags: Array<string> = []
   const platform = PLATFORM ?? 'linux/amd64,linux/arm64'
   if (LOCAL === 'true') {
@@ -22,7 +22,15 @@ async function run() {
             `docker buildx build ${process.env.PUBLISH === 'true' ? '--push' : '--load'} --platform ${platform} --tag "${REGISTRY}/${OWNER}/${pkg.name}:${tag}" --file src/Dockerfile .`,
             { async: true },
           )
-          child.on('exit', resolve)
+          child.on('exit', (code) => {
+            if (code === 0) {
+              resolve(code)
+            } else {
+              console.error(`Docker build failed with exit code ${code}`)
+              process.exitCode = 1
+              resolve(code)
+            }
+          })
         }),
     ),
   )
