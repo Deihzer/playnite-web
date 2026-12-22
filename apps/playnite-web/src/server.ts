@@ -67,6 +67,19 @@ async function run() {
         lastModified: true,
       }),
     )
+    // Serve Playnite local cover art from read-only SMB mount
+    const playniteCoversPath = '/opt/playnite-covers'
+    
+    app.use(
+      '/playnite-covers',
+      express.static(playniteCoversPath, {
+        maxAge: '0',
+        etag: true,
+        lastModified: true,
+        dotfiles: 'deny',
+        fallthrough: false,
+      }),
+    )
 
     app.use(compression())
     app.use(express.json({ limit: '50mb' }))
