@@ -47,7 +47,19 @@ jobs:
           NX_DAEMON: 'false'
           NX_SKIP_NX_CACHE: 'true'
         run: yarn nx run playnite-web-app:build:production
+        
+      - name: Docker Compose compatibility
+        shell: bash
+        run: |
+          sudo tee /usr/local/bin/docker-compose > /dev/null <<'EOF'
+          #!/bin/sh
+          exec docker compose "$@"
+          EOF
 
+          sudo chmod +x /usr/local/bin/docker-compose
+
+          docker-compose version
+      
       - name: Package Playnite Web
         env:
           NX_DAEMON: 'false'
