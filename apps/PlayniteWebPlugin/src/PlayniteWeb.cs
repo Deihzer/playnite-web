@@ -97,7 +97,16 @@ namespace PlayniteWeb
 #if DEBUG
       _version = "0.0.1";
 #else
-      var extensionInfoYaml = System.IO.File.ReadAllText(Path.Combine(api.Paths.ExtensionsDataPath, "..", "Extensions", $"PlayniteWeb_{this.Id}", "extension.yaml"));
+      // Resolve extension.yaml relative to the actual plugin DLL location.
+      // Supports both standard Playnite installations and external extensions.
+      var pluginDirectory = Path.GetDirectoryName(
+          typeof(PlayniteWeb).Assembly.Location
+      );
+
+      var extensionInfoYaml = File.ReadAllText(
+          Path.Combine(pluginDirectory, "extension.yaml")
+      );
+
       var extension = Serialization.FromYaml<Dictionary<string, string>>(extensionInfoYaml);
       _version = extension["Version"];
 #endif
