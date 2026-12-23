@@ -181,13 +181,29 @@ class IgnCoverArtService implements IPersistCoverArt {
         logger.debug(
           `Reused existing IGN cover art for ${game.title}`,
         )
-      } else {
-        logger.debug(
-          `Existing cover art preserved for ${game.title}`,
-        )
+        return true
       }
 
-      return true
+      // The database may already reference this image.
+      // Read the current value to distinguish an existing association
+      // from an update rejected to preserve another cover.
+      const currentGame = await this.prisma.game.findUnique({
+        where: { id: game.id },
+        select: { coverArt: true },
+      })
+
+      if (currentGame?.coverArt === filename) {
+        logger.debug(
+          `IGN cover art already associated with ${game.title}`,
+        )
+        return true
+      }
+
+      logger.debug(
+        `Existing cover art preserved for ${game.title}`,
+      )
+
+      return false
     }
 
     // Download and process IGN cover art
