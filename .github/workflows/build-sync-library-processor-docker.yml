@@ -1,6 +1,11 @@
 name: Build Custom Sync Library Processor
 
 on:
+  push:
+    branches:
+      - Deihzer-patch-1
+    paths:
+      - '.github/workflows/build-sync-library-processor-docker.yml'
   workflow_dispatch:
 
 permissions:
