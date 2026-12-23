@@ -102,24 +102,15 @@ const DrawerBody = styled('div', {
 })<{ open: boolean }>(({ open, theme }) => ({
   display: 'flex',
   height: '100%',
+  minHeight: 0,
   width: '100%',
   position: 'relative',
   flexDirection: 'column',
-  overflowY: 'hidden',
+  overflowY: 'auto',
+  overflowX: 'hidden',
+  WebkitOverflowScrolling: 'touch',
+  overscrollBehaviorY: 'contain',
   backgroundColor: theme.palette.background.paper,
-
-  '> div': {
-    padding: `56px ${theme.spacing(2.5)} ${theme.spacing(2.5)}`,
-
-    '> *': {
-      marginBottom: `${theme.spacing(2)} !important`,
-
-      '&:last-child': {
-        marginBottom: '0 !important',
-      },
-    },
-  },
-}))
 
 const RightDrawer: FC<
   PropsWithChildren<{
