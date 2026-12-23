@@ -63,13 +63,37 @@ const Description = styled('div')(({ theme }) => ({
   backgroundColor: theme.palette.background.default,
   borderRadius: theme.shape.borderRadius,
   padding: theme.spacing(2),
-  // overflowY: 'auto',
+
+  // Enable vertical scrolling
+  overflowY: 'auto',
+  overflowX: 'hidden',
+
+  // Keep description within the viewport
   height: 'calc(100vh - 196px)',
+  minHeight: 0,
+
+  // Enable touch scrolling
+  touchAction: 'pan-y',
+  WebkitOverflowScrolling: 'touch',
+
   marginTop: theme.spacing(2),
   textWrap: 'wrap',
+  overflowWrap: 'anywhere',
 
+  // Responsive images
   img: {
     maxWidth: '100%',
+    height: 'auto',
+  },
+
+  // Responsive embedded videos
+  iframe: {
+    maxWidth: '100%',
+  },
+
+  video: {
+    maxWidth: '100%',
+    height: 'auto',
   },
 }))
 
