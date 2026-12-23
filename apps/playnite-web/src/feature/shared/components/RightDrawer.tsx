@@ -112,6 +112,19 @@ const DrawerBody = styled('div', {
   overscrollBehaviorY: 'contain',
   backgroundColor: theme.palette.background.paper,
 
+  '> div': {
+    padding: `56px ${theme.spacing(2.5)} ${theme.spacing(2.5)}`,
+
+    '> *': {
+      marginBottom: `${theme.spacing(2)} !important`,
+
+      '&:last-child': {
+        marginBottom: '0 !important',
+      },
+    },
+  },
+}))
+
 const RightDrawer: FC<
   PropsWithChildren<{
     disableTransition?: boolean
