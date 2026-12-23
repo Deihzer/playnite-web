@@ -62,31 +62,41 @@ const Action = styled('li')(({ theme }) => ({
 const Description = styled('div')(({ theme }) => ({
   backgroundColor: theme.palette.background.default,
   borderRadius: theme.shape.borderRadius,
-  padding: theme.spacing(2),
 
-  // Enable vertical scrolling
+  padding: theme.spacing(2),
+  paddingBottom: theme.spacing(4),
+
+  // Scrolling
   overflowY: 'auto',
   overflowX: 'hidden',
 
-  // Keep description within the viewport
+  // Responsive viewport height
   height: 'calc(100vh - 196px)',
-  minHeight: 0,
+  maxHeight: 'calc(100vh - 196px)',
 
-  // Enable touch scrolling
+  // Modern browsers: dynamic viewport height
+  '@supports (height: 100dvh)': {
+    height: 'calc(100dvh - 196px)',
+    maxHeight: 'calc(100dvh - 196px)',
+  },
+
+  minHeight: 0,
+  boxSizing: 'border-box',
+
+  // Touch scrolling
   touchAction: 'pan-y',
   WebkitOverflowScrolling: 'touch',
+  overscrollBehaviorY: 'contain',
 
   marginTop: theme.spacing(2),
   textWrap: 'wrap',
   overflowWrap: 'anywhere',
 
-  // Responsive images
   img: {
     maxWidth: '100%',
     height: 'auto',
   },
 
-  // Responsive embedded videos
   iframe: {
     maxWidth: '100%',
   },
